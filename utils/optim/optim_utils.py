@@ -1,6 +1,7 @@
 import functools
 from typing import Dict, Any, Optional
 import torch
+import torch.distributed as dist
 
 from .sgd import sgd_step, sgd_init
 from .adam import adam_step, adam_init
@@ -100,6 +101,16 @@ class PCOptimizer:
             return
 
         update = update.to(param.device, dtype=param.dtype)
+
+        # DDP: average the raw local update across ranks BEFORE the optimizer
+        # transform. Since all ranks start identical (broadcast at init) and now
+        # apply the same averaged update through identical optimizer state, every
+        # rank's weights stay bit-identical each step — true gradient-averaging
+        # DDP. No-op on a single process.
+        if dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1:
+            dist.all_reduce(update, op=dist.ReduceOp.SUM)
+            update.div_(dist.get_world_size())
+
         lr = float(lr)
 
         state = self._state.get(id(param))

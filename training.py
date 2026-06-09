@@ -15,7 +15,7 @@ from utils.model_utils import set_seed
 from eval import evaluate
 from visualization import plot_metrics
 import torch.distributed as dist
-from utils.device_utils import setup_device, cleanup_memory, sync_pc_weights
+from utils.device_utils import setup_device, cleanup_memory
 import json
 import logging
 from data_preparation.config import vocab_size
@@ -62,8 +62,6 @@ def train(model, dataloader, config, global_step, device, logger):
         global_step += 1
             
         logits = model(target_ids, input_ids)
-
-        sync_pc_weights(model)
 
         ce_loss = F.cross_entropy(
             logits.view(-1, logits.size(-1)),

@@ -47,7 +47,7 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
         ce_loss = F.cross_entropy(
             logits.view(-1, logits.size(-1)),
             targets.view(-1),
-            ignore_index=0,
+            ignore_index=3,  # 3 == [PAD] token ID, matches dataset.py / training.py
         )
         total_ce_loss += ce_loss.item()
 
@@ -82,6 +82,18 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
         if not dist.is_initialized() or dist.get_rank() == 0:
             print(f"  Batch {batch_idx + 1}/{len(dataloader)} | Batch Energy: {batch_energy:.4f} | Perplexity: {perplexity:.4f}")
    
+    # DDP: each rank only sees its own shard (DistributedSampler). Reduce the
+    # running sums across ranks so the reported averages reflect the FULL set
+    # and are identical/comparable regardless of GPU count.
+    if dist.is_initialized() and dist.get_world_size() > 1:
+        totals = torch.tensor(
+            [total_energy, total_ce_loss, float(batch_count)], device=device
+        )
+        dist.all_reduce(totals, op=dist.ReduceOp.SUM)
+        total_energy, total_ce_loss, batch_count = (
+            totals[0].item(), totals[1].item(), int(totals[2].item())
+        )
+
     avg_energy = total_energy / batch_count if batch_count > 0 else 0.0
     avg_ce_loss = total_ce_loss / batch_count if batch_count > 0 else 0.0
     avg_perplexity = math.exp(avg_ce_loss) if avg_ce_loss < 100 else float("inf")
