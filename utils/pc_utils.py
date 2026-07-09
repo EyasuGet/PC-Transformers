@@ -68,13 +68,11 @@ def extend_rope_cache(cos: torch.Tensor, sin: torch.Tensor, new_len: int, theta:
 
 
 def rotate_half(x: torch.Tensor) -> torch.Tensor:
-    """
-    Rotates half the hidden dims of the input.
-    Used for the RoPE 'real' implementation trick.
-    """
-    x1 = x[..., : x.shape[-1] // 2]
-    x2 = x[..., x.shape[-1] // 2 :]
-    return torch.cat((-x2, x1), dim=-1)
+    """Rotate even/odd RoPE pairs."""
+    x_even = x[..., 0::2]
+    x_odd = x[..., 1::2]
+    rotated = torch.stack((-x_odd, x_even), dim=-1)
+    return rotated.flatten(-2)
 
 def apply_rotary_emb(xq: torch.Tensor, xk: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
     """
@@ -89,14 +87,11 @@ def apply_rotary_emb(xq: torch.Tensor, xk: torch.Tensor, cos: torch.Tensor, sin:
     return xq_out, xk_out
 
 def rotate_half_transpose(x: torch.Tensor) -> torch.Tensor:
-    """
-    Transpose of rotate_half operation.
-    Forward: [x1, x2] -> [-x2, x1]
-    Transpose: [y1, y2] -> [y2, -y1]
-    """
-    x1 = x[..., : x.shape[-1] // 2]
-    x2 = x[..., x.shape[-1] // 2 :]
-    return torch.cat((x2, -x1), dim=-1)
+    """Transpose of rotate_half for even/odd RoPE pairs."""
+    y_even = x[..., 0::2]
+    y_odd = x[..., 1::2]
+    rotated = torch.stack((y_odd, -y_even), dim=-1)
+    return rotated.flatten(-2)
 
 def step_embed(
     t: int,
