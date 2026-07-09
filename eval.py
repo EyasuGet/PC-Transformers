@@ -12,7 +12,7 @@ from utils.model_utils import set_seed
 import torch.distributed as dist
 from utils.device_utils import setup_device
 import argparse
-from data_preparation.config import vocab_size
+from data_preparation.config import vocab_size, special_tokens
 
 """
 This script evaluates the performance of the predictive coding transformer model.
@@ -27,6 +27,8 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
     total_energy = 0.0
     batch_count = 0
     total_ce_loss = 0.0
+    total_tokens = 0
+    pad_token_id = special_tokens.index("[PAD]")
     
     output_pc_layer = model.output.pc_layer
     
@@ -43,13 +45,19 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
         input_ids = batch["input_ids"].to(device)
         targets = batch["target_ids"].to(device)
 
-        logits = model(targets, input_ids)
-        ce_loss = F.cross_entropy(
-            logits.view(-1, logits.size(-1)),
-            targets.view(-1),
-            ignore_index=0,
+        logits = model.predict(input_ids)
+        flat_logits = logits.reshape(-1, logits.size(-1))
+        flat_targets = targets.reshape(-1)
+        ce_loss_sum = F.cross_entropy(
+            flat_logits,
+            flat_targets,
+            ignore_index=pad_token_id,
+            reduction="sum",
         )
-        total_ce_loss += ce_loss.item()
+        token_count = int((flat_targets != pad_token_id).sum().item())
+        ce_loss = ce_loss_sum / max(token_count, 1)
+        total_ce_loss += float(ce_loss_sum.item())
+        total_tokens += token_count
 
         internal_energies = []
         output_energy = None
@@ -83,7 +91,7 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
             print(f"  Batch {batch_idx + 1}/{len(dataloader)} | Batch Energy: {batch_energy:.4f} | Perplexity: {perplexity:.4f}")
    
     avg_energy = total_energy / batch_count if batch_count > 0 else 0.0
-    avg_ce_loss = total_ce_loss / batch_count if batch_count > 0 else 0.0
+    avg_ce_loss = total_ce_loss / total_tokens if total_tokens > 0 else 0.0
     avg_perplexity = math.exp(avg_ce_loss) if avg_ce_loss < 100 else float("inf")
   
     if not dist.is_initialized() or dist.get_rank() == 0:
