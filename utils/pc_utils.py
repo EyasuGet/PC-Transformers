@@ -259,10 +259,10 @@ def step_attn(
     B, S, E = target.shape
     head_dim = n_embed // num_heads
 
-    #RAW projections (USED FOR LEARNING)
-    Q_raw = q_proj(x_norm).view(B, num_heads, S, head_dim)
-    K_raw = k_proj(x_norm).view(B, num_heads, S, head_dim)
-    V_raw = v_proj(x_norm).view(B, num_heads, S, head_dim)
+    # RAW projections (USED FOR LEARNING), shaped [B, H, S, D].
+    Q_raw = q_proj(x_norm).view(B, S, num_heads, head_dim).transpose(1, 2)
+    K_raw = k_proj(x_norm).view(B, S, num_heads, head_dim).transpose(1, 2)
+    V_raw = v_proj(x_norm).view(B, S, num_heads, head_dim).transpose(1, 2)
 
     #ROTATED copies (USED FOR ATTENTION ONLY)
     Q = Q_raw.clone()
@@ -310,7 +310,7 @@ def step_attn(
 
     # Backward pass (manual gradients)
     dE_dmu = bu_err  
-    dE_dmu_heads = dE_dmu.view(B, num_heads, S, head_dim)
+    dE_dmu_heads = dE_dmu.view(B, S, num_heads, head_dim).transpose(1, 2)
     
     # dE/dV
     dE_dV = torch.matmul(attn_weights.transpose(-2, -1), dE_dmu_heads)
