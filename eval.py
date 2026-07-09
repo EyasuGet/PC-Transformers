@@ -3,7 +3,6 @@ import math
 import torch
 import math
 from predictive_coding.config import GPTConfig
-from predictive_coding.pc_layer import PCLayer
 from data_preparation.dataloader import get_loaders
 import torch.nn.functional as F
 from utils.model_utils import load_model
@@ -11,6 +10,7 @@ from utils.config_utils import load_best_config
 from utils.model_utils import set_seed
 import torch.distributed as dist
 from utils.device_utils import setup_device
+from utils.energy_utils import collect_pc_energy
 import argparse
 from data_preparation.config import vocab_size
 
@@ -27,9 +27,7 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
     total_energy = 0.0
     batch_count = 0
     total_ce_loss = 0.0
-    
-    output_pc_layer = model.output.pc_layer
-    
+
     if local_rank == 0:
         if max_batches is None:
             print(f"Evaluating on the full test set...")
@@ -51,29 +49,7 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
         )
         total_ce_loss += ce_loss.item()
 
-        internal_energies = []
-        output_energy = None
-
-        for module in model.modules():
-            if isinstance(module, PCLayer) and hasattr(module, "get_energy"):
-                energy = module.get_energy()
-                if energy is None or (isinstance(energy, float) and math.isnan(energy)):
-                    continue
-
-                if hasattr(module, 'layer_type') and module.layer_type == 'linear_output':
-                    if getattr(module, 'energy_fn_name', None) == "kld":
-                        output_energy = energy
-                    else:
-                        internal_energies.append(energy)
-                else: 
-                    internal_energies.append(energy)
-
-        avg_internal_energy = sum(internal_energies) 
-                
-        if output_energy is not None:
-           batch_energy = config.combined_internal_weight * avg_internal_energy + config.combined_output_weight * output_energy 
-        else:
-            batch_energy = avg_internal_energy
+        batch_energy = collect_pc_energy(model, config, ce_loss.item())
 
         total_energy += batch_energy
         batch_count += 1
