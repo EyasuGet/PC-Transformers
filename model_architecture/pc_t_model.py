@@ -53,7 +53,7 @@ class PCTransformer(nn.Module):
                     if module.W_latents[key] is not None:
                         module.W_latents[key] = module.W_latents[key].to(next(self.parameters()).device)
 
-    def forward(self, target_ids, input_ids, use_kv_cache=False, generate=False):
+    def forward(self, target_ids, input_ids, use_kv_cache=False, generate=False, update_weights=True):
         """
         Forward pass of the PCTransformer model, using device-specific parallelism (CUDA streams or torch.jit.fork).
 
@@ -75,7 +75,9 @@ class PCTransformer(nn.Module):
         device = input_ids.device
         vocab_size = self.output.config.vocab_size
         
-        target_logits = ids_to_one_hot(target_ids, vocab_size).to(device)
+        if target_ids is None and not generate:
+            raise ValueError("target_ids are required for target-clamped training forward passes.")
+        target_logits = None if generate else ids_to_one_hot(target_ids, vocab_size).to(device)
         position_ids = torch.arange(S, device=input_ids.device).unsqueeze(0).expand(B, S)
 
         # Initialize all predictive coding layers
@@ -140,7 +142,7 @@ class PCTransformer(nn.Module):
 
         for t in range(self.config.T):
             # Only update weights on the final time step to prevent destructive learning
-            should_update_weights = (t == self.config.T - 1) and not generate
+            should_update_weights = (t == self.config.T - 1) and update_weights and not generate
 
             # Execute output layer
             td_mlp2 = self.blocks[-1].mlp.pc_layer2.get_td_err("fc2") if t > 0 else None
@@ -295,4 +297,13 @@ class PCTransformer(nn.Module):
             synchronize_execution(use_cuda, streams_or_futures)
         logits = self.output.pc_layer.get_mu("linear_output")
         return logits
-    
+
+    def predict(self, input_ids, use_kv_cache=False):
+        """Return input-only logits without label clamping or weight updates."""
+        return self.forward(
+            target_ids=None,
+            input_ids=input_ids,
+            use_kv_cache=use_kv_cache,
+            generate=True,
+            update_weights=False,
+        )
