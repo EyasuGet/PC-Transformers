@@ -6,7 +6,6 @@ import time
 import torch.nn.functional as F
 import torch.distributed as dist
 from predictive_coding.config import GPTConfig
-from predictive_coding.pc_layer import PCLayer
 from model_architecture.pc_t_model import PCTransformer
 from data_preparation.dataloader import get_loaders
 from utils.config_utils import load_best_config
@@ -16,6 +15,7 @@ from eval import evaluate
 from visualization import plot_metrics
 import torch.distributed as dist
 from utils.device_utils import setup_device, cleanup_memory, sync_pc_weights
+from utils.energy_utils import collect_pc_energy
 import json
 import logging
 from data_preparation.config import vocab_size
@@ -34,8 +34,6 @@ def train(model, dataloader, config, global_step, device, logger):
     total_energy = 0.0
     batch_count = 0
 
-    output_pc_layer = model.output.pc_layer
-        
     for batch_idx, batch in enumerate(dataloader):
         input_ids = batch["input_ids"].to(device)
         target_ids = batch["target_ids"].to(device)
@@ -72,34 +70,7 @@ def train(model, dataloader, config, global_step, device, logger):
         )
         total_ce_loss += ce_loss.item()
 
-        internal_energies = []
-        output_energy = None
-
-        for module in model.modules():
-            if isinstance(module, PCLayer) and hasattr(module, "get_energy"):
-                energy = module.get_energy()
-                if energy is None or (isinstance(energy, float) and math.isnan(energy)):
-                    continue
-
-                if hasattr(module, 'layer_type') and module.layer_type == 'linear_output':
-                    if getattr(module, 'energy_fn_name', None) == "kld":
-                        output_energy = energy
-                    else:
-                        internal_energies.append(energy)
-                else:
-                    internal_energies.append(energy)
-
-                if hasattr(module, "_head_similarity_avg"):
-                    _ = module._head_similarity_avg
-                if hasattr(module, "_head_similarity_max"):
-                    _ = module._head_similarity_max
-
-        avg_internal_energy = sum(internal_energies) 
-                
-        if output_energy is not None:
-            batch_energy = config.combined_internal_weight * avg_internal_energy + config.combined_output_weight * output_energy 
-        else:
-            batch_energy = avg_internal_energy
+        batch_energy = collect_pc_energy(model, config, ce_loss.item())
         total_energy += batch_energy
         batch_count += 1
 
