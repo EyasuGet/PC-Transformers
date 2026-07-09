@@ -14,11 +14,16 @@ def get_datasets(block_size: int, stride: int = 1):
     
     return train_dataset, valid_dataset, test_dataset
 
-def get_loaders(batch_size: int, block_size: int, distributed: bool = False, stride: int = 1):
-    """Wrap datasets into PyTorch DataLoaders with batching and shuffling."""
+def get_loaders(batch_size: int, block_size: int, distributed: bool = False, stride=None):
+    """Wrap datasets into DataLoaders.
+
+    By default, keep the existing non-overlapping window behavior. Pass an
+    explicit stride to request overlapping windows.
+    """
+    effective_stride = block_size if stride is None else stride
     train_dataset, valid_dataset, test_dataset = get_datasets(
         block_size=block_size,
-        stride=block_size,
+        stride=effective_stride,
     )
     
     if distributed:
