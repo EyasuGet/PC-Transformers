@@ -102,10 +102,10 @@ class PCTransformer(nn.Module):
                 block.attn.pc_qkv._x_cache["attn"] = current_x.detach().clone()
                 x_norm1 = block.ln2(current_x) 
                 
-                # Reshaped correctly to match step_attn dimensions [B, num_heads, S, head_dim]
-                Q = block.attn.q(x_norm1).view(B, block.attn.num_heads, S, block.attn.head_dim)
-                K = block.attn.k(x_norm1).view(B, block.attn.num_heads, S, block.attn.head_dim)
-                V = block.attn.v(x_norm1).view(B, block.attn.num_heads, S, block.attn.head_dim)
+                # Split [B, S, E] projections into [B, H, S, D] without mixing sequence positions into heads.
+                Q = block.attn.q(x_norm1).view(B, S, block.attn.num_heads, block.attn.head_dim).transpose(1, 2)
+                K = block.attn.k(x_norm1).view(B, S, block.attn.num_heads, block.attn.head_dim).transpose(1, 2)
+                V = block.attn.v(x_norm1).view(B, S, block.attn.num_heads, block.attn.head_dim).transpose(1, 2)
                 
                 # Apply RoPE and Attention
                 cos, sin = self.rope_cache
