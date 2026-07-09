@@ -43,7 +43,7 @@ def evaluate(model, config, dataloader, max_batches=None, device = None):
         input_ids = batch["input_ids"].to(device)
         targets = batch["target_ids"].to(device)
 
-        logits = model(targets, input_ids)
+        logits = model.predict(input_ids)
         ce_loss = F.cross_entropy(
             logits.view(-1, logits.size(-1)),
             targets.view(-1),
